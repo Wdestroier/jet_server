@@ -3,12 +3,29 @@ import 'dart:typed_data';
 @pragma('vm:always-consider-inlining')
 bool _isSpace(int byte) => byte == 0x20;
 
+@pragma('vm:always-consider-inlining')
+int _asciiLower(int byte) => byte >= 65 && byte <= 90 ? byte + 32 : byte;
+
 final class Slice {
   final int start;
   final int len;
 
   const Slice(this.start, this.len);
 }
+
+// Slices contain only immutable offsets, not request data. Canonicalize small
+// offset/length pairs across all routes to avoid three allocations on typical
+// non-pipelined requests. Larger/pipelined offsets retain the general path.
+final _smallSlices = List<Slice>.generate(
+  32 * 32,
+  (index) => Slice(index >> 5, index & 31),
+  growable: false,
+);
+
+@pragma('vm:prefer-inline')
+Slice _requestSlice(int start, int length) => start < 32 && length < 32
+    ? _smallSlices[(start << 5) | length]
+    : Slice(start, length);
 
 final class HttpRequest {
   final Uint8List buffer;
@@ -29,7 +46,7 @@ final class HttpRequest {
 
   @pragma('vm:always-consider-inlining')
   Slice header(String name) {
-    final target = name.codeUnits;
+    final target = name.toLowerCase().codeUnits;
     var pos = version.start + version.len + 2; // skip \r\n
     while (pos < length) {
       if (buffer[pos] == 13 /*\r*/ &&
@@ -40,12 +57,12 @@ final class HttpRequest {
       var i = 0;
       while (i < target.length &&
           pos + i < length &&
-          buffer[pos + i] == target[i]) {
+          _asciiLower(buffer[pos + i]) == target[i]) {
         i++;
       }
       if (i == target.length &&
           pos + i < length &&
-          buffer[pos + i] == 58 /*:*/) {
+          buffer[pos + i] == 58 /*:*/ ) {
         pos += i + 1;
         while (pos < length && (buffer[pos] == 32 || buffer[pos] == 9)) {
           pos++;
@@ -54,7 +71,11 @@ final class HttpRequest {
         while (pos < length && buffer[pos] != 13) {
           pos++;
         }
-        return Slice(start, pos - start);
+        var end = pos;
+        while (end > start && (buffer[end - 1] == 32 || buffer[end - 1] == 9)) {
+          end--;
+        }
+        return Slice(start, end - start);
       }
       while (pos < length &&
           !(buffer[pos] == 13 && pos + 1 < length && buffer[pos + 1] == 10)) {
@@ -72,17 +93,48 @@ final class ParsedRequest {
   final Slice method;
   final Slice path;
   final Slice version;
-  final bool keepAlive;
+  final int _flags;
   final int contentLength;
   final int headerEnd;
+
+  bool get keepAlive => (_flags & 1) != 0;
+  bool get hasUpgradeHeaders => (_flags & 2) != 0;
 
   const ParsedRequest({
     required this.method,
     required this.path,
     required this.version,
-    required this.keepAlive,
+    required bool keepAlive,
     required this.contentLength,
     required this.headerEnd,
+    bool hasUpgradeHeaders = false,
+  }) : _flags = (keepAlive ? 1 : 0) | (hasUpgradeHeaders ? 2 : 0);
+}
+
+// A parsed network request already has every field the handler needs. Share
+// that object instead of allocating and copying a second HttpRequest per call.
+// Keep ParsedRequest's public constructor unchanged for existing parser users.
+final class ParsedHttpRequest extends HttpRequest implements ParsedRequest {
+  @override
+  final int contentLength;
+  @override
+  final int headerEnd;
+  @override
+  final bool hasUpgradeHeaders;
+
+  @override
+  int get _flags => (keepAlive ? 1 : 0) | (hasUpgradeHeaders ? 2 : 0);
+
+  const ParsedHttpRequest({
+    required super.buffer,
+    required super.length,
+    required super.method,
+    required super.path,
+    required super.version,
+    required super.keepAlive,
+    required this.contentLength,
+    required this.headerEnd,
+    required this.hasUpgradeHeaders,
   });
 }
 
@@ -93,7 +145,7 @@ int findHeadersEnd(Uint8List buf, int start, int end) {
   var i = start;
   // Need at least 4 bytes for the terminator.
   while (i + 3 < end) {
-    if (buf[i] == 13 /* \r */) {
+    if (buf[i] == 13 /* \r */ ) {
       if (buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) {
         return i + 4;
       }
@@ -113,7 +165,22 @@ int findHeadersEnd(Uint8List buf, int start, int end) {
 /// [base] is the absolute offset of buf[0] in the connection stream; slices
 /// are relative to [buf] (caller must keep them consistent).
 @pragma('vm:unsafe:no-bounds-checks')
-ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
+ParsedRequest parseOne(
+  Uint8List buf,
+  int start,
+  int headerEnd, {
+  bool detectUpgrade = false,
+}) => parseNetworkRequest(buf, start, headerEnd, detectUpgrade: detectUpgrade);
+
+/// Internal server entry point with a concrete result type, so AOT can inline
+/// field access without dispatch through two unrelated request interfaces.
+@pragma('vm:unsafe:no-bounds-checks')
+ParsedHttpRequest parseNetworkRequest(
+  Uint8List buf,
+  int start,
+  int headerEnd, {
+  bool detectUpgrade = false,
+}) {
   final end = headerEnd;
   var i = start;
 
@@ -122,7 +189,7 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
     i++;
   }
   if (i >= end) throw const FormatException('bad request line');
-  final method = Slice(start, i - start);
+  final method = _requestSlice(start, i - start);
   i++; // space
 
   final pathStart = i;
@@ -130,7 +197,7 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
     i++;
   }
   if (i >= end) throw const FormatException('bad request line');
-  final path = Slice(pathStart, i - pathStart);
+  final path = _requestSlice(pathStart, i - pathStart);
   i++; // space
 
   final verStart = i;
@@ -140,7 +207,7 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
   if (i + 1 >= end || buf[i] != 13 || buf[i + 1] != 10) {
     throw const FormatException('bad request line termination');
   }
-  final version = Slice(verStart, i - verStart);
+  final version = _requestSlice(verStart, i - verStart);
   i += 2;
 
   // Detect HTTP/1.0 vs 1.1 for default keep-alive.
@@ -149,13 +216,13 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
   if (version.len >= 8) {
     final v = verStart;
     // "HTTP/1.0" -> keep-alive off by default; "HTTP/1.1" -> on.
-    isHttp11 = !(buf[v + 5] == 0x31 &&
-        buf[v + 6] == 0x2E &&
-        buf[v + 7] == 0x30);
+    isHttp11 =
+        !(buf[v + 5] == 0x31 && buf[v + 6] == 0x2E && buf[v + 7] == 0x30);
   }
 
   bool? keepAliveOverride;
   var contentLength = 0;
+  var hasUpgradeHeaders = false;
 
   // --- headers: single pass, case-insensitive name match ---
   while (i < end) {
@@ -173,6 +240,15 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
     }
     if (colon > 0) {
       final nameLen = colon - lineStart;
+      // Reuse the HTTP header pass instead of rescanning every normal request
+      // three times when a WebSocket handler is installed.
+      if (detectUpgrade &&
+          ((nameLen == 7 && _nameIs(buf, lineStart, 'upgrade')) ||
+              (nameLen == 17 && _nameIs(buf, lineStart, 'sec-websocket-key')) ||
+              (nameLen == 21 &&
+                  _nameIs(buf, lineStart, 'sec-websocket-version')))) {
+        hasUpgradeHeaders = true;
+      }
       if (nameLen == 10 && _nameIs(buf, lineStart, 'connection')) {
         var v = colon + 1;
         while (v < lineEnd && (buf[v] == 32 || buf[v] == 9)) {
@@ -182,7 +258,7 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
         // 'k'/'K' => keep-alive.
         if (v < lineEnd) {
           final c = buf[v] | 0x20;
-          if (c == 0x63 /*c*/) {
+          if (c == 0x63 /*c*/ ) {
             // "close" (5). Verify to avoid matching e.g. "chunked".
             if (lineEnd - v == 5) {
               keepAliveOverride = false;
@@ -191,7 +267,7 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
               // Scan for token boundary; simplest: if starts with close -> close.
               keepAliveOverride = false;
             }
-          } else if (c == 0x6B /*k*/) {
+          } else if (c == 0x6B /*k*/ ) {
             keepAliveOverride = true;
           }
         }
@@ -214,13 +290,16 @@ ParsedRequest parseOne(Uint8List buf, int start, int headerEnd) {
   }
 
   final keepAlive = keepAliveOverride ?? isHttp11;
-  return ParsedRequest(
+  return ParsedHttpRequest(
+    buffer: buf,
+    length: headerEnd + contentLength,
     method: method,
     path: path,
     version: version,
     keepAlive: keepAlive,
     contentLength: contentLength,
     headerEnd: headerEnd,
+    hasUpgradeHeaders: hasUpgradeHeaders,
   );
 }
 

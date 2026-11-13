@@ -1,3 +1,8 @@
+## 0.3.0
+
+- Add optional WebSocket upgrades on the existing HTTP/epoll server and port.
+- Make HTTP header lookup case-insensitive and trim trailing whitespace.
+
 ## 0.2.0
 
 - Incremental HTTP parser waits for full headers and body before responding.

@@ -1,4 +1,4 @@
-Experimental high-performance HTTP/1.1 server for Linux/WSL built with Dart FFI and epoll.
+Experimental high-performance HTTP/1.1 and WebSocket server for Linux/WSL built with Dart FFI and epoll.
 
 ## Benchmark inside WSL:
 

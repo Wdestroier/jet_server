@@ -26,6 +26,16 @@ void main() {
       expect(req.keepAlive, isFalse);
     });
 
+    test('header lookup is case-insensitive and trims optional whitespace', () {
+      final raw = Uint8List.fromList(
+        'GET / HTTP/1.1\r\nx-ToKeN:\tvalue \t\r\nX-^: yes\r\n\r\n'.codeUnits,
+      );
+      final req = parseHttpRequest(raw, raw.length);
+      expect(_slice(raw, req.header('X-TOKEN')), 'value');
+      expect(_slice(raw, req.header('x-^')), 'yes');
+      expect(req.header('missing').len, 0);
+    });
+
     test('finds header end and reports incomplete', () {
       final full = Uint8List.fromList(
         'GET / HTTP/1.1\r\nHost: x\r\n\r\n'.codeUnits,
@@ -40,7 +50,7 @@ void main() {
     test('parses pipelined requests', () {
       final raw = Uint8List.fromList(
         'GET / HTTP/1.1\r\nHost: x\r\n\r\n'
-        'GET /user/42 HTTP/1.1\r\nHost: x\r\n\r\n'
+                'GET /user/42 HTTP/1.1\r\nHost: x\r\n\r\n'
             .codeUnits,
       );
       final e1 = findHeadersEnd(raw, 0, raw.length);
@@ -54,6 +64,39 @@ void main() {
       expect(_slice(raw, p2.path), '/user/42');
     });
 
+    test(
+      'detects upgrade headers in the existing parser pass only when enabled',
+      () {
+        for (final header in [
+          'uPgRaDe: websocket',
+          'sec-websocket-key: value',
+          'SEC-WEBSOCKET-VERSION: 13',
+        ]) {
+          final raw = Uint8List.fromList(
+            'GET /game HTTP/1.1\r\nHost: x\r\n$header\r\n\r\n'.codeUnits,
+          );
+          expect(parseOne(raw, 0, raw.length).hasUpgradeHeaders, isFalse);
+          expect(
+            parseOne(raw, 0, raw.length, detectUpgrade: true).hasUpgradeHeaders,
+            isTrue,
+          );
+        }
+        final ordinary = Uint8List.fromList(
+          'GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n'
+              .codeUnits,
+        );
+        expect(
+          parseOne(
+            ordinary,
+            0,
+            ordinary.length,
+            detectUpgrade: true,
+          ).hasUpgradeHeaders,
+          isFalse,
+        );
+      },
+    );
+
     test('reads content length and keeps http/1.0 closed', () {
       final post = Uint8List.fromList(
         'POST /user HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello'
@@ -64,15 +107,15 @@ void main() {
       final p = parseOne(post, 0, he);
       expect(p.contentLength, 5);
       expect(p.keepAlive, isTrue);
+      final request = p as HttpRequest;
+      expect(identical(request.buffer, post), isTrue);
+      expect(request.length, post.length);
+      expect(_slice(post, request.header('Content-Length')), '5');
 
       final http10 = Uint8List.fromList(
         'GET / HTTP/1.0\r\nHost: x\r\n\r\n'.codeUnits,
       );
-      final p10 = parseOne(
-        http10,
-        0,
-        findHeadersEnd(http10, 0, http10.length),
-      );
+      final p10 = parseOne(http10, 0, findHeadersEnd(http10, 0, http10.length));
       expect(p10.keepAlive, isFalse);
     });
   });

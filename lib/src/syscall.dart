@@ -1,5 +1,6 @@
 import 'dart:ffi' as ffi;
 import 'dart:io' show Platform;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as ffi show calloc;
 
@@ -14,7 +15,7 @@ final ffi.Pointer<ffi.Int32> Function() _errnoLocation = () {
   return libc.lookupFunction<
     ffi.Pointer<ffi.Int32> Function(),
     ffi.Pointer<ffi.Int32> Function()
-  >('__errno_location');
+  >('__errno_location', isLeaf: true);
 }();
 
 ffi.DynamicLibrary _openLibc() {
@@ -77,53 +78,61 @@ const int epollEventStride = 12;
 typedef _SocketNative = ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32);
 typedef _SocketDart = int Function(int, int, int);
 
-typedef _BindNative =
-    ffi.Int32 Function(ffi.Int32, ffi.Pointer<SockAddrIn>, ffi.Uint32);
+typedef _BindNative = ffi.Int32 Function(
+  ffi.Int32,
+  ffi.Pointer<SockAddrIn>,
+  ffi.Uint32,
+);
 typedef _BindDart = int Function(int, ffi.Pointer<SockAddrIn>, int);
 
 typedef _ListenNative = ffi.Int32 Function(ffi.Int32, ffi.Int32);
 typedef _ListenDart = int Function(int, int);
 
-typedef _Accept4Native =
-    ffi.Int32 Function(
-      ffi.Int32,
-      ffi.Pointer<SockAddrIn>,
-      ffi.Pointer<ffi.Uint32>,
-      ffi.Int32,
-    );
-typedef _Accept4Dart =
-    int Function(int, ffi.Pointer<SockAddrIn>, ffi.Pointer<ffi.Uint32>, int);
+typedef _Accept4Native = ffi.Int32 Function(
+  ffi.Int32,
+  ffi.Pointer<SockAddrIn>,
+  ffi.Pointer<ffi.Uint32>,
+  ffi.Int32,
+);
+typedef _Accept4Dart = int Function(
+  int,
+  ffi.Pointer<SockAddrIn>,
+  ffi.Pointer<ffi.Uint32>,
+  int,
+);
 
 typedef _CloseNative = ffi.Int32 Function(ffi.Int32);
 typedef _CloseDart = int Function(int);
 
-typedef _SetSockOptNative =
-    ffi.Int32 Function(
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Void>,
-      ffi.Uint32,
-    );
-typedef _SetSockOptDart =
-    int Function(int, int, int, ffi.Pointer<ffi.Void>, int);
+typedef _SetSockOptNative = ffi.Int32 Function(
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+  ffi.Uint32,
+);
+typedef _SetSockOptDart = int Function(
+  int,
+  int,
+  int,
+  ffi.Pointer<ffi.Void>,
+  int,
+);
 
-typedef _RecvNative =
-    ffi.IntPtr Function(
-      ffi.Int32,
-      ffi.Pointer<ffi.Void>,
-      ffi.UintPtr,
-      ffi.Int32,
-    );
+typedef _RecvNative = ffi.IntPtr Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+  ffi.UintPtr,
+  ffi.Int32,
+);
 typedef _RecvDart = int Function(int, ffi.Pointer<ffi.Void>, int, int);
 
-typedef _SendNative =
-    ffi.IntPtr Function(
-      ffi.Int32,
-      ffi.Pointer<ffi.Void>,
-      ffi.UintPtr,
-      ffi.Int32,
-    );
+typedef _SendNative = ffi.IntPtr Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+  ffi.UintPtr,
+  ffi.Int32,
+);
 typedef _SendDart = int Function(int, ffi.Pointer<ffi.Void>, int, int);
 
 typedef _FcntlNative = ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32);
@@ -132,22 +141,20 @@ typedef _FcntlDart = int Function(int, int, int);
 typedef _EpollCreateNative = ffi.Int32 Function(ffi.Int32);
 typedef _EpollCreateDart = int Function(int);
 
-typedef _EpollCtlNative =
-    ffi.Int32 Function(
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Void>,
-    );
+typedef _EpollCtlNative = ffi.Int32 Function(
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+);
 typedef _EpollCtlDart = int Function(int, int, int, ffi.Pointer<ffi.Void>);
 
-typedef _EpollWaitNative =
-    ffi.Int32 Function(
-      ffi.Int32,
-      ffi.Pointer<ffi.Void>,
-      ffi.Int32,
-      ffi.Int32,
-    );
+typedef _EpollWaitNative = ffi.Int32 Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+  ffi.Int32,
+  ffi.Int32,
+);
 typedef _EpollWaitDart = int Function(int, ffi.Pointer<ffi.Void>, int, int);
 
 typedef _HtonsNative = ffi.Uint16 Function(ffi.Uint16);
@@ -161,13 +168,16 @@ final _ListenDart _listen = _libc.lookupFunction<_ListenNative, _ListenDart>(
   'listen',
 );
 final _Accept4Dart _accept4 = _libc
-    .lookupFunction<_Accept4Native, _Accept4Dart>('accept4');
+    .lookupFunction<_Accept4Native, _Accept4Dart>('accept4', isLeaf: true);
 final _CloseDart _close = _libc.lookupFunction<_CloseNative, _CloseDart>(
   'close',
 );
 final _SetSockOptDart _setsockopt = _libc
     .lookupFunction<_SetSockOptNative, _SetSockOptDart>('setsockopt');
-final _RecvDart _recv = _libc.lookupFunction<_RecvNative, _RecvDart>('recv');
+final _RecvDart _recv = _libc.lookupFunction<_RecvNative, _RecvDart>(
+  'recv',
+  isLeaf: true,
+);
 final _SendDart _send = _libc.lookupFunction<_SendNative, _SendDart>('send');
 final _FcntlDart _fcntl = _libc.lookupFunction<_FcntlNative, _FcntlDart>(
   'fcntl',
@@ -175,7 +185,7 @@ final _FcntlDart _fcntl = _libc.lookupFunction<_FcntlNative, _FcntlDart>(
 final _EpollCreateDart _epollCreate1 = _libc
     .lookupFunction<_EpollCreateNative, _EpollCreateDart>('epoll_create1');
 final _EpollCtlDart _epollCtl = _libc
-    .lookupFunction<_EpollCtlNative, _EpollCtlDart>('epoll_ctl');
+    .lookupFunction<_EpollCtlNative, _EpollCtlDart>('epoll_ctl', isLeaf: true);
 final _EpollWaitDart _epollWait = _libc
     .lookupFunction<_EpollWaitNative, _EpollWaitDart>('epoll_wait');
 final _HtonsDart _htons = _libc.lookupFunction<_HtonsNative, _HtonsDart>(
@@ -337,6 +347,29 @@ int sendBufAt(
   int len, {
   int flags = msgNoSignal,
 }) => _send(fd, (base + offset).cast(), len, flags);
+
+// Only use leaf calls for nonblocking operations. In particular epoll_wait
+// must remain non-leaf so it does not hold up GC while waiting for clients.
+@ffi.Native<
+  ffi.IntPtr Function(ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.UintPtr, ffi.Int32)
+>(symbol: 'send', isLeaf: true)
+external int _sendBytes(
+  int fd,
+  ffi.Pointer<ffi.Uint8> bytes,
+  int length,
+  int flags,
+);
+
+/// The VM pins the typed data for this leaf call. No scratch copy or native
+/// allocation is needed, and the kernel never retains the pointer after send.
+@pragma('vm:prefer-inline')
+int sendBytes(int fd, Uint8List bytes) =>
+    _sendBytes(fd, bytes.address, bytes.length, msgNoSignal);
+
+/// Sends a prefix of reusable scratch storage without allocating a view.
+@pragma('vm:prefer-inline')
+int sendBytesLength(int fd, Uint8List bytes, int length) =>
+    _sendBytes(fd, bytes.address, length, msgNoSignal);
 
 int errnoValue() => _errno();
 

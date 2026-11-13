@@ -1,12 +1,13 @@
 name: jet_server
-description: An HTTP server optimized for production servers.
-version: 0.2.0
+description: An HTTP and WebSocket server optimized for production servers.
+version: 0.3.0
 repository: https://github.com/wdestroier/jet_server
 
 environment:
-  sdk: ^3.13.0
+  sdk: ^3.14.0
 
 dependencies:
+  crypto: ^3.0.6
   ffi: ^2.1.0
 
 dev_dependencies:
