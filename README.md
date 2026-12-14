@@ -1,5 +1,48 @@
 Experimental high-performance HTTP/1.1 and WebSocket server for Linux/WSL built with Dart FFI and epoll.
 
+## Asynchronous work without blocking the HTTP handler
+
+`JetWorkerPool.start` initializes a bounded pool before `JetServer.serve()`.
+Submit owned request bytes and return the opaque ticket immediately. Register
+`pool.eventSources` on the server so epoll receives worker completions through
+nonblocking native sockets; the HTTP isolate does not need a Dart receive-port
+callback. `pool.poll(ticket)` returns `waiting`, `data`, `error`, or null for an
+unknown/expired ticket. Treat tickets as bearer secrets and protect their transport.
+
+```dart
+Future<JetWorkerHandler> initialize(Object? configuration) async =>
+    (Uint8List request) async {
+      // Perform asynchronous I/O here, in the worker isolate.
+      return request;
+    };
+
+// Before entering the blocking server loop:
+final pool = await JetWorkerPool.start(initialize: initialize);
+final server = JetServer(
+  eventSources: pool.eventSources,
+  handler: handleRequest, // Synchronous: submit jobs or poll existing tickets.
+);
+try {
+  server.serve();
+} finally {
+  await pool.close(); // Only after the server stops using the event sources.
+}
+```
+
+Use top-level/static initializers and sendable configuration. Timeouts cannot
+cancel arbitrary Futures: underlying work still counts toward the worker's
+concurrency limit until it finishes. Defaults retain up to 256 job records,
+including completed results, for 30 seconds after completion, with at most 8 MiB
+of result bytes. Tune capacity together with retention; overload rejects new jobs.
+Tickets are process-local, non-durable, and need affinity if using multiple server
+processes. Retrying a submission can repeat work: use application idempotency for
+non-idempotent operations. `workers` does not pin isolates to CPU cores; the pool
+also uses a small asynchronous supervisor isolate for worker-exit notifications.
+
+`example/game_server.dart` demonstrates guest-session cookies and validated
+WebSocket broadcasts on one port. It is a local demo, not production user
+authentication; deployments need HTTPS/WSS and secure cookies.
+
 ## Benchmark inside WSL:
 
 Run these from Windows terminal (PowerShell, not Command Prompt):
@@ -16,17 +59,17 @@ wsl -d Ubuntu sh -c "dart --version"
 
 Build benchmark runner:
 ```bash
-wsl -d Ubuntu sh -c "cd /mnt/c/Users/YourUser/Desktop/jet_server/jet_server/benchmarks/jet_vs_shelf && dart pub get && dart compile exe bin/run.dart -o build/run"
+wsl -d Ubuntu sh -c "cd /mnt/c/Users/YourUser/Desktop/jet_server/jet_server/benchmark/jet_vs_shelf && dart pub get && dart compile exe bin/run.dart -o build/run"
 ```
 
 Run jet_server (first shell, keep open):
 ```bash
-wsl -d Ubuntu sh -c "cd /mnt/c/Users/Wdest/Desktop/jet_server/jet_server/benchmarks/jet_vs_shelf && ./build/run --server=jet --port=3001"
+wsl -d Ubuntu sh -c "cd /mnt/c/Users/Wdest/Desktop/jet_server/jet_server/benchmark/jet_vs_shelf && ./build/run --server=jet --port=3001"
 ```
 
 Run shelf (second shell, keep open):
 ```bash
-wsl -d Ubuntu sh -c "cd /mnt/c/Users/Wdest/Desktop/jet_server/jet_server/benchmarks/jet_vs_shelf && ./build/run --server=shelf --port=3002"
+wsl -d Ubuntu sh -c "cd /mnt/c/Users/Wdest/Desktop/jet_server/jet_server/benchmark/jet_vs_shelf && ./build/run --server=shelf --port=3002"
 ```
 
 Benchmark with [wrk](https://github.com/wg/wrk) (third shell):

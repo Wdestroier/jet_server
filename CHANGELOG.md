@@ -1,3 +1,11 @@
+## 0.4.0
+
+- Add bounded asynchronous worker jobs with opaque polling tickets, expiration,
+  native socketpair completion delivery, and worker exit supervision.
+- Add application-owned epoll event sources while retaining synchronous handlers.
+- Add worker integration tests and a native worker benchmark.
+- Restore the guest-session WebSocket game example required by integration tests.
+
 ## 0.3.0
 
 - Add optional WebSocket upgrades on the existing HTTP/epoll server and port.

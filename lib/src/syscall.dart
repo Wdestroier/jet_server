@@ -192,6 +192,45 @@ final _HtonsDart _htons = _libc.lookupFunction<_HtonsNative, _HtonsDart>(
   'htons',
 );
 
+final _socketpair = _libc
+    .lookupFunction<
+      ffi.Int32 Function(
+        ffi.Int32,
+        ffi.Int32,
+        ffi.Int32,
+        ffi.Pointer<ffi.Int32>,
+      ),
+      int Function(int, int, int, ffi.Pointer<ffi.Int32>)
+    >('socketpair');
+final _shutdown = _libc
+    .lookupFunction<
+      ffi.Int32 Function(ffi.Int32, ffi.Int32),
+      int Function(int, int)
+    >('shutdown');
+
+void shutdownWriter(int fd) {
+  _shutdown(fd, 1);
+}
+
+/// Nonblocking local IPC endpoints, shared by isolates in the same process.
+(int, int) socketPair() {
+  final descriptors = ffi.calloc<ffi.Int32>(2);
+  try {
+    if (_socketpair(
+          1,
+          sockStream | sockNonBlock | sockCloExec,
+          0,
+          descriptors,
+        ) !=
+        0) {
+      throw StateError('socketpair() failed errno=${errnoValue()}');
+    }
+    return (descriptors[0], descriptors[1]);
+  } finally {
+    ffi.calloc.free(descriptors);
+  }
+}
+
 @pragma('vm:always-consider-inlining')
 int closeFd(int fd) => _close(fd);
 

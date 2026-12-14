@@ -13,6 +13,14 @@ import 'websocket.dart';
 
 typedef RequestHandler = Uint8List Function(HttpRequest req);
 
+/// An application-owned native descriptor serviced by the same epoll loop.
+/// Returning false from [onEvent] unregisters it without closing the descriptor.
+final class JetEventSource {
+  final int descriptor;
+  final bool Function(int events) onEvent;
+  const JetEventSource({required this.descriptor, required this.onEvent});
+}
+
 /// Per-connection receive stash. Holds bytes that arrived but have not yet
 /// formed a complete request (fragmentation) or extra pipelined bytes.
 final class _Conn {
@@ -71,6 +79,8 @@ final class _Pending {
 final class JetServer {
   final int port;
   final RequestHandler handler;
+  final List<JetEventSource> eventSources;
+  final void Function()? onListening;
 
   /// Optional WebSocket route/authentication hook. Returning null leaves the
   /// request with [handler]. Existing HTTP-only applications are unchanged.
@@ -90,6 +100,8 @@ final class JetServer {
 
   JetServer({
     required this.handler,
+    this.eventSources = const [],
+    this.onListening,
     this.webSocketHandler,
     this.port = 3000,
     this.maxEvents = 4096,
@@ -137,6 +149,17 @@ final class JetServer {
       throw Exception('epoll_create1 failed errno=${sys.errnoValue()}');
     }
     sys.epollAdd(epfd, serverFd, epollIn);
+    final sources = <int, JetEventSource>{};
+    for (final source in eventSources) {
+      if (source.descriptor == serverFd ||
+          sources.containsKey(source.descriptor) ||
+          sys.epollAdd(epfd, source.descriptor, epollIn | epollRdhup) != 0) {
+        sys.closeFd(serverFd);
+        sys.closeFd(epfd);
+        throw StateError('Cannot register event source.');
+      }
+      sources[source.descriptor] = source;
+    }
 
     final events = sys.allocEvents(maxEvents);
 
@@ -161,6 +184,7 @@ final class JetServer {
     );
 
     try {
+      onListening?.call();
       _loop(
         epfd,
         serverFd,
@@ -172,6 +196,7 @@ final class JetServer {
         optCell,
         conns,
         pending,
+        sources,
       );
     } finally {
       for (final fd in conns.keys.toList()) {
@@ -202,6 +227,7 @@ final class JetServer {
     ffi.Pointer<ffi.Int32> optCell,
     Map<int, Object> conns,
     Map<int, _Pending> pending,
+    Map<int, JetEventSource> sources,
   ) {
     while (true) {
       var timeout = -1;
@@ -224,7 +250,15 @@ final class JetServer {
         final conn = conns[fd];
         // A callback may have disconnected another client whose event is
         // already in this batch. Do not resurrect that connection.
-        if (conn == null) continue;
+        if (conn == null) {
+          // Ordinary HTTP/WebSocket events retain their original single lookup.
+          final source = sources[fd];
+          if (source != null && !source.onEvent(mask)) {
+            sys.epollDel(epfd, fd);
+            sources.remove(fd);
+          }
+          continue;
+        }
         if ((mask & (epollErr | epollHup)) != 0) {
           _closeClient(epfd, fd, conns, pending);
           continue;
