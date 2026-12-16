@@ -1,3 +1,7 @@
+## 0.5.0
+
+- Add a Dart IO server and worker pool for non-Linux development.
+
 ## 0.4.0
 
 - Add bounded asynchronous worker jobs with opaque polling tickets, expiration,
