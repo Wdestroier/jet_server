@@ -19,7 +19,7 @@ Future<void> main(List<String> arguments) async {
     configuration: 100,
     workers: arguments.length > 1 ? int.parse(arguments[1]) : 1,
   );
-  JetServer(
+  await JetServer(
     port: int.parse(arguments.first),
     eventSources: pool.eventSources,
     handler: arguments.contains('--transport-only')

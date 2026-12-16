@@ -12,7 +12,7 @@ Uint8List handle(HttpRequest req) {
   return bytes;
 }
 
-void main() {
+Future<void> main() async {
   final server = JetServer(handler: handle, port: 3000, bufferSize: 16 * 1024);
-  server.serve();
+  await server.serve();
 }

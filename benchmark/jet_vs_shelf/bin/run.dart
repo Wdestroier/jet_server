@@ -6,12 +6,12 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
 
-void main(List<String> args) async {
+Future<void> main(List<String> args) async {
   final server = _arg(args, '--server')!;
   final port = int.parse(_arg(args, '--port')!);
 
   if (server == 'jet') {
-    _runJet(port);
+    await _runJet(port);
   } else if (server == 'shelf') {
     await _runShelf(port);
   } else {
@@ -20,9 +20,13 @@ void main(List<String> args) async {
   }
 }
 
-void _runJet(int port) {
+Future<void> _runJet(int port) async {
   stdout.writeln('Starting jet_server on $port');
-  JetServer(handler: _helloJet, port: port, bufferSize: 16 * 1024).serve();
+  await JetServer(
+    handler: _helloJet,
+    port: port,
+    bufferSize: 16 * 1024,
+  ).serve();
 }
 
 Uint8List _helloJet(HttpRequest req) {

@@ -401,7 +401,6 @@ void main() {
       expect(await a.moveNext(), isFalse);
       expect(first.closeCode, 1008);
     },
-    skip: !Platform.isLinux ? 'epoll transport requires Linux/WSL' : false,
   );
 }
 

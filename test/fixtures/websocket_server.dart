@@ -11,11 +11,11 @@ final _largeHeader = ascii.encode(
 final _sharedResponse = Uint8List(_largeHeader.length + _largeBodySize)
   ..setAll(0, _largeHeader);
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   final room = <JetWebSocket>{};
   var overflows = 0;
   var closed = 0;
-  JetServer(
+  await JetServer(
     port: int.parse(args.single),
     reusePort: false,
     handler: (request) {

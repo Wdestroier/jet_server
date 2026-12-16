@@ -8,18 +8,10 @@ import 'package:ffi/ffi.dart' as ffi show calloc;
 import 'buffer_pool.dart';
 import 'http_parser.dart';
 import 'constants.dart';
+import 'server_api.dart'
+    show JetEventSource, JetServerImplementation, RequestHandler;
 import 'syscall.dart' as sys;
 import 'websocket.dart';
-
-typedef RequestHandler = Uint8List Function(HttpRequest req);
-
-/// An application-owned native descriptor serviced by the same epoll loop.
-/// Returning false from [onEvent] unregisters it without closing the descriptor.
-final class JetEventSource {
-  final int descriptor;
-  final bool Function(int events) onEvent;
-  const JetEventSource({required this.descriptor, required this.onEvent});
-}
 
 /// Per-connection receive stash. Holds bytes that arrived but have not yet
 /// formed a complete request (fragmentation) or extra pipelined bytes.
@@ -76,7 +68,7 @@ final class _Pending {
   }
 }
 
-final class JetServer {
+final class LinuxJetServer implements JetServerImplementation {
   final int port;
   final RequestHandler handler;
   final List<JetEventSource> eventSources;
@@ -98,7 +90,7 @@ final class JetServer {
   late Uint8List _httpSendView;
   late _WebSocketTransport _webSocketTransport;
 
-  JetServer({
+  LinuxJetServer({
     required this.handler,
     this.eventSources = const [],
     this.onListening,
@@ -117,7 +109,8 @@ final class JetServer {
   }
 
   /// Starts the blocking epoll loop. Call from a dedicated isolate for best throughput.
-  void serve() {
+  @override
+  Future<void> serve() {
     final serverFd = sys.socketTcp();
     if (serverFd < 0) {
       throw Exception('socket() failed errno=${sys.errnoValue()}');
@@ -214,6 +207,7 @@ final class JetServer {
       sys.closeFd(epfd);
       _pool.dispose();
     }
+    return Future<void>.value();
   }
 
   void _loop(
@@ -771,7 +765,7 @@ final class JetServer {
 /// All established sessions share this transport and its small-frame scratch.
 /// Fast sends allocate no frame; only blocked/large writes need owned storage.
 final class _WebSocketTransport implements WebSocketTransport {
-  final JetServer server;
+  final LinuxJetServer server;
   final int epfd;
   final ffi.Pointer<ffi.Uint8> ctlEv;
   final Map<int, Object> conns;

@@ -6,14 +6,11 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart' show calloc;
 
 import 'constants.dart';
-import 'jet_server_impl.dart' show JetEventSource;
+import 'server_api.dart' show JetEventSource;
 import 'syscall.dart' as sys;
 import 'worker_jobs.dart';
-
-typedef JetWorkerHandler = FutureOr<Uint8List> Function(Uint8List request);
-typedef JetWorkerInitializer = FutureOr<JetWorkerHandler> Function(
-  Object? configuration,
-);
+import 'worker_pool_api.dart'
+    show JetWorkerHandler, JetWorkerInitializer, JetWorkerPoolImplementation;
 
 final class _Worker {
   final Isolate isolate;
@@ -36,8 +33,9 @@ final class _Worker {
 }
 
 /// Async worker isolates with native result sockets, never a main-isolate callback.
-final class JetWorkerPool {
+final class LinuxJetWorkerPool implements JetWorkerPoolImplementation {
   final JetWorkerJobs _jobs;
+  @override
   final int maximumRequestBytes;
   final List<_Worker> _workers;
   final _unclaimed = <(int, int)>[];
@@ -48,6 +46,7 @@ final class JetWorkerPool {
   final _scratch = calloc<ffi.Uint8>(64 * 1024);
   var _nextWorker = 0;
   var _closed = false;
+  @override
   late final List<JetEventSource> eventSources = [
     for (final worker in _workers)
       JetEventSource(
@@ -56,9 +55,9 @@ final class JetWorkerPool {
       ),
   ];
 
-  JetWorkerPool._(this._jobs, this.maximumRequestBytes, this._workers);
+  LinuxJetWorkerPool._(this._jobs, this.maximumRequestBytes, this._workers);
 
-  static Future<JetWorkerPool> start({
+  static Future<LinuxJetWorkerPool> start({
     required JetWorkerInitializer initialize,
     Object? configuration,
     int workers = 1,
@@ -83,7 +82,7 @@ final class JetWorkerPool {
       timeoutMilliseconds: timeout.inMilliseconds,
       retentionMilliseconds: retention.inMilliseconds,
     );
-    final pool = JetWorkerPool._(jobs, maximumRequestBytes, []);
+    final pool = LinuxJetWorkerPool._(jobs, maximumRequestBytes, []);
     try {
       final readyWatcher = ReceivePort();
       final exitWatcher = ReceivePort();
@@ -159,6 +158,7 @@ final class JetWorkerPool {
     }
   }
 
+  @override
   String submit(Uint8List request) {
     if (_closed || request.length > maximumRequestBytes) {
       throw StateError('Invalid job.');
@@ -171,6 +171,7 @@ final class JetWorkerPool {
     return ticket;
   }
 
+  @override
   JetJobResult? poll(String ticket) => _jobs.poll(ticket);
 
   bool _receive(_Worker worker, int events) {
@@ -202,6 +203,7 @@ final class JetWorkerPool {
     return worker.healthy;
   }
 
+  @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;

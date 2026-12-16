@@ -4,8 +4,8 @@ import 'package:jet_server/jet_server.dart';
 
 // Intentionally uses only the pre-WebSocket API, so the exact same handler can
 // be compiled against both the baseline revision and the working tree.
-void main(List<String> arguments) {
-  JetServer(handler: respond, port: int.parse(arguments.single)).serve();
+Future<void> main(List<String> arguments) async {
+  await JetServer(handler: respond, port: int.parse(arguments.single)).serve();
 }
 
 final _largeResponse = _response(Uint8List(256 * 1024));

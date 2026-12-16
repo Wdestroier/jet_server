@@ -14,7 +14,7 @@ Future<JetWorkerHandler> initialize(Object? _) async =>
 
 Future<void> main(List<String> arguments) async {
   final workers = await JetWorkerPool.start(initialize: initialize, workers: 2);
-  JetServer(
+  await JetServer(
     port: int.parse(arguments.single),
     eventSources: workers.eventSources,
     onListening: () => print('READY'),

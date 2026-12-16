@@ -12,7 +12,7 @@ typedef WebSocketUpgradeHandler = WebSocketUpgrade? Function(
   HttpRequest request,
 );
 
-/// Callbacks run synchronously in the server's blocking epoll isolate.
+/// Callbacks run synchronously in the server's event loop.
 /// Messages are either a UTF-8 [String] or an owned binary [Uint8List].
 final class WebSocketUpgrade {
   final void Function(JetWebSocket socket, Object message) onMessage;
@@ -53,11 +53,11 @@ final class WebSocketUpgrade {
   }
 }
 
-/// A server-side WebSocket on JetServer's nonblocking transport.
+/// A server-side WebSocket on the JetServer transport.
 ///
 /// Keep sockets in a room/set to broadcast from callbacks. Sending returns false
 /// if the socket is closing, disconnected, or its bounded output queue overflows.
-/// This is not a dart:io WebSocket: there is no asynchronous stream/event loop.
+/// The non-Linux development transport is backed by `dart:io`.
 abstract interface class JetWebSocket {
   String? get protocol;
   bool get isOpen;
@@ -86,6 +86,18 @@ final class WebSocketMessage {
 
   WebSocketMessage.binary(List<int> bytes)
     : _frame = encodeWebSocketFrame(2, bytes);
+}
+
+/// Reads the opcode and payload of a pre-encoded [WebSocketMessage].
+(int, Uint8List) webSocketMessageContents(WebSocketMessage message) {
+  final frame = message._frame;
+  final size = frame[1] & 0x7f;
+  final headerSize = switch (size) {
+    126 => 4,
+    127 => 10,
+    _ => 2,
+  };
+  return (frame[0] & 0x0f, Uint8List.sublistView(frame, headerSize));
 }
 
 /// Internal synchronous transport, shared by all sessions in a server worker.

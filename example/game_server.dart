@@ -13,8 +13,8 @@ var _nextPlayer = 0;
 const _maximumPlayers = 1024;
 const _sessionLifetime = 30 * 60 * 1000;
 
-void main(List<String> arguments) {
-  JetServer(
+Future<void> main(List<String> arguments) async {
+  await JetServer(
     port: arguments.isEmpty ? 3000 : int.parse(arguments.single),
     reusePort: false,
     handler: (request) {

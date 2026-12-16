@@ -1,4 +1,5 @@
 import 'dart:ffi' as ffi;
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as ffi show calloc;
@@ -139,7 +140,7 @@ void main() {
         ffi.calloc.free(batch);
       }
     });
-  });
+  }, skip: !Platform.isLinux ? 'epoll event layout requires Linux.' : false);
 }
 
 String _slice(Uint8List buf, Slice s) =>

@@ -1,13 +1,15 @@
-Experimental high-performance HTTP/1.1 and WebSocket server for Linux/WSL built with Dart FFI and epoll.
+Experimental high-performance HTTP/1.1 and WebSocket server for Linux/WSL built with Dart FFI and epoll. Other platforms select a slower `dart:io` implementation intended for local development.
 
 ## Asynchronous work without blocking the HTTP handler
 
 `JetWorkerPool.start` initializes a bounded pool before `JetServer.serve()`.
-Submit owned request bytes and return the opaque ticket immediately. Register
-`pool.eventSources` on the server so epoll receives worker completions through
-nonblocking native sockets; the HTTP isolate does not need a Dart receive-port
-callback. `pool.poll(ticket)` returns `waiting`, `data`, `error`, or null for an
-unknown/expired ticket. Treat tickets as bearer secrets and protect their transport.
+Submit owned request bytes and return the opaque ticket immediately. On Linux,
+register `pool.eventSources` so epoll receives worker completions through
+nonblocking native sockets. The development worker pool on other platforms
+delivers completions through isolate messages and returns an empty
+`pool.eventSources` list. `pool.poll(ticket)` returns `waiting`, `data`, `error`,
+or null for an unknown/expired ticket. Treat tickets as bearer secrets and
+protect their transport.
 
 ```dart
 Future<JetWorkerHandler> initialize(Object? configuration) async =>
@@ -16,18 +18,23 @@ Future<JetWorkerHandler> initialize(Object? configuration) async =>
       return request;
     };
 
-// Before entering the blocking server loop:
+// Before entering the server loop:
 final pool = await JetWorkerPool.start(initialize: initialize);
 final server = JetServer(
   eventSources: pool.eventSources,
   handler: handleRequest, // Synchronous: submit jobs or poll existing tickets.
 );
 try {
-  server.serve();
+  await server.serve();
 } finally {
   await pool.close(); // Only after the server stops using the event sources.
 }
 ```
+
+The Linux implementation retains its blocking epoll loop. The `dart:io`
+development implementation is asynchronous, supports HTTP and ordinary
+WebSocket messages, and does not support native event sources or custom WebSocket
+ping frames. It intentionally does not match Linux performance.
 
 Use top-level/static initializers and sendable configuration. Timeouts cannot
 cancel arbitrary Futures: underlying work still counts toward the worker's
