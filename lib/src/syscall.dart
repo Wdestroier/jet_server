@@ -59,12 +59,12 @@ final class EpollData extends ffi.Union {
   external int u64;
 }
 
-/// NOTE: Linux's `struct epoll_event` is 12 bytes (packed: u32 events + u64
-/// data with 4-byte alignment). Dart FFI structs use natural alignment and
-/// would lay this out as 16 bytes, which silently corrupts every event after
-/// the first in an `epoll_wait` batch. We therefore NEVER use [EpollEvent]
-/// for the events array: the array is handled as raw bytes with stride 12
-/// (see [epollEventStride], [loadEventMask], [loadEventFd], [storeCtlEvent]).
+/// NOTE: Linux packs `struct epoll_event` into 12 bytes on x86, but other
+/// targets such as arm64 use natural alignment (16 bytes, data at offset 8).
+/// Dart FFI structs always use natural alignment, which silently corrupts
+/// events on x86-64. We therefore NEVER use [EpollEvent] for the events array:
+/// the array is handled as raw bytes with the layout of the current ABI (see
+/// [epollEventStride], [loadEventMask], [loadEventFd], [storeCtlEvent]).
 final class EpollEvent extends ffi.Struct {
   @ffi.Uint32()
   external int events;
@@ -72,8 +72,15 @@ final class EpollEvent extends ffi.Struct {
   external EpollData data;
 }
 
+final bool _packedEpollEvent =
+    ffi.Abi.current() == ffi.Abi.linuxX64 ||
+    ffi.Abi.current() == ffi.Abi.linuxIA32;
+
 /// Kernel stride of `struct epoll_event`.
-const int epollEventStride = 12;
+final int epollEventStride = _packedEpollEvent ? 12 : 16;
+
+/// Kernel offset of `epoll_event.data`.
+final int epollEventDataOffset = _packedEpollEvent ? 4 : 8;
 
 typedef _SocketNative = ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32);
 typedef _SocketDart = int Function(int, int, int);
@@ -296,7 +303,7 @@ int acceptConn(int serverFd) {
 @pragma('vm:always-consider-inlining')
 int epollCreate() => _epollCreate1(0);
 
-/// 12-byte kernel-layout scratch reuse: caller passes a preallocated buffer
+/// Kernel-layout scratch reuse: caller passes a preallocated buffer
 /// of at least [epollEventStride] bytes.
 @pragma('vm:always-consider-inlining')
 int epollAddReuse(
@@ -348,23 +355,25 @@ int epollWait(
   return _epollWait(epfd, events.cast(), maxEvents, timeoutMs);
 }
 
-/// Writes a kernel-layout control event (events u32 @0, fd i32 @4, zero @8).
+/// Writes a kernel-layout control event (events u32, fd i32, zero u32).
 @pragma('vm:always-consider-inlining')
 void storeCtlEvent(ffi.Pointer<ffi.Uint8> scratch, int events, int fd) {
   scratch.cast<ffi.Uint32>().value = events;
-  (scratch + 4).cast<ffi.Int32>().value = fd;
-  (scratch + 8).cast<ffi.Uint32>().value = 0;
+  (scratch + epollEventDataOffset).cast<ffi.Int32>().value = fd;
+  (scratch + epollEventDataOffset + 4).cast<ffi.Uint32>().value = 0;
 }
 
-/// Reads the events mask of batch entry [i] (kernel 12-byte stride).
+/// Reads the events mask of batch entry [i].
 @pragma('vm:always-consider-inlining')
 int loadEventMask(ffi.Pointer<ffi.Uint8> base, int i) =>
     (base + i * epollEventStride).cast<ffi.Uint32>().value;
 
-/// Reads the fd of batch entry [i] (kernel 12-byte stride).
+/// Reads the fd of batch entry [i].
 @pragma('vm:always-consider-inlining')
 int loadEventFd(ffi.Pointer<ffi.Uint8> base, int i) =>
-    (base + 4 + i * epollEventStride).cast<ffi.Int32>().value;
+    (base + epollEventDataOffset + i * epollEventStride)
+        .cast<ffi.Int32>()
+        .value;
 
 @pragma('vm:always-consider-inlining')
 int recvInto(int fd, ffi.Pointer<ffi.Uint8> buf, int len) =>

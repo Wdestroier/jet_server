@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart' as ffi show calloc;
 
 import 'buffer_pool.dart';
+import 'chunked_body.dart';
 import 'http_parser.dart';
 import 'constants.dart';
 import 'server_api.dart'
@@ -19,6 +20,9 @@ final class _Conn {
   Uint8List buf = _emptyBytes;
   int start = 0;
   int end = 0;
+
+  /// Decoding progress of the chunked request at [start], if any.
+  ChunkedBody? chunkedBody;
 
   int get length => end - start;
 
@@ -471,7 +475,27 @@ final class LinuxJetServer implements JetServerImplementation {
         _sendClose(epfd, fd, _tiny400, conns, pending, ctlEv);
         return;
       }
-      final total = headerEnd + parsed.contentLength;
+      var total = headerEnd + parsed.contentLength;
+      if (parsed.isChunked) {
+        final body = conn.chunkedBody ??= ChunkedBody(headerEnd - start);
+        try {
+          if (!body.decode(conn.buf, start, end)) {
+            conn.compact();
+            return; // wait for more chunks.
+          }
+          parsed = body.toRequest(
+            conn.buf,
+            start,
+            parsed,
+            detectUpgrade: webSocketHandler != null,
+          );
+        } catch (_) {
+          _sendClose(epfd, fd, _tiny400, conns, pending, ctlEv);
+          return;
+        }
+        total = start + body.consumed;
+        conn.chunkedBody = null;
+      }
       if (end < total) {
         // Body fragmented: wait for the rest. Cap abuse at 1MB.
         if (total - start > (1 << 20)) {

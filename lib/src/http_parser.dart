@@ -122,6 +122,11 @@ final class ParsedHttpRequest extends HttpRequest implements ParsedRequest {
   @override
   final bool hasUpgradeHeaders;
 
+  /// Start of the `Transfer-Encoding: chunked` line, or -1 without chunking.
+  final int transferEncodingStart;
+
+  bool get isChunked => transferEncodingStart >= 0;
+
   @override
   int get _flags => (keepAlive ? 1 : 0) | (hasUpgradeHeaders ? 2 : 0);
 
@@ -135,6 +140,7 @@ final class ParsedHttpRequest extends HttpRequest implements ParsedRequest {
     required this.contentLength,
     required this.headerEnd,
     required this.hasUpgradeHeaders,
+    this.transferEncodingStart = -1,
   });
 }
 
@@ -222,6 +228,8 @@ ParsedHttpRequest parseNetworkRequest(
 
   bool? keepAliveOverride;
   var contentLength = 0;
+  var hasContentLength = false;
+  var transferEncodingStart = -1;
   var hasUpgradeHeaders = false;
 
   // --- headers: single pass, case-insensitive name match ---
@@ -284,9 +292,22 @@ ParsedHttpRequest parseNetworkRequest(
           v++;
         }
         contentLength = n;
+        hasContentLength = true;
+      } else if (nameLen == 17 &&
+          _nameIs(buf, lineStart, 'transfer-encoding')) {
+        if (transferEncodingStart >= 0 ||
+            !_isChunkedValue(buf, colon + 1, lineEnd)) {
+          throw const FormatException('unsupported transfer encoding');
+        }
+        transferEncodingStart = lineStart;
       }
     }
     i = lineEnd + 2; // skip CRLF
+  }
+
+  // Ambiguous framing enables request smuggling behind a proxy.
+  if (transferEncodingStart >= 0 && (hasContentLength || !isHttp11)) {
+    throw const FormatException('ambiguous request framing');
   }
 
   final keepAlive = keepAliveOverride ?? isHttp11;
@@ -300,7 +321,18 @@ ParsedHttpRequest parseNetworkRequest(
     contentLength: contentLength,
     headerEnd: headerEnd,
     hasUpgradeHeaders: hasUpgradeHeaders,
+    transferEncodingStart: transferEncodingStart,
   );
+}
+
+bool _isChunkedValue(Uint8List buf, int start, int end) {
+  while (start < end && (buf[start] == 32 || buf[start] == 9)) {
+    start++;
+  }
+  while (end > start && (buf[end - 1] == 32 || buf[end - 1] == 9)) {
+    end--;
+  }
+  return end - start == 7 && _nameIs(buf, start, 'chunked');
 }
 
 /// Case-insensitive ASCII compare of buf[pos, pos+name.length) with [name].

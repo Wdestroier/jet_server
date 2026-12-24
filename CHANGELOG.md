@@ -1,3 +1,8 @@
+## 0.5.1
+
+- Fix empty request bodies with chunked transfer encoding.
+- Fix requests timing out on Linux arm64.
+
 ## 0.5.0
 
 - Add a Dart IO server and worker pool for non-Linux development.

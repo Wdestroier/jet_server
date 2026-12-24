@@ -122,12 +122,12 @@ void main() {
   });
 
   group('epoll event layout', () {
-    test('uses the kernel 12-byte stride, not the 16-byte FFI stride', () {
-      // Regression test: Dart FFI lays `struct epoll_event` out as 16 bytes
-      // (natural alignment) while Linux uses 12 bytes (packed). Reading a
-      // batch with stride 16 corrupts every entry after the first, which
-      // collapsed throughput under concurrency.
-      expect(ffi.sizeOf<sys.EpollEvent>(), isNot(12));
+    test('uses the kernel layout of the current ABI', () {
+      // Regression test: Linux packs `struct epoll_event` into 12 bytes on
+      // x86-64 and uses the natural 16-byte layout on arm64.
+      final packed = ffi.Abi.current() == ffi.Abi.linuxX64;
+      expect(sys.epollEventStride, packed ? 12 : 16);
+      expect(sys.epollEventDataOffset, packed ? 4 : 8);
       final batch = ffi.calloc<ffi.Uint8>(2 * sys.epollEventStride);
       try {
         sys.storeCtlEvent(batch, 0x001, 7);
