@@ -45,5 +45,8 @@ const int msgNoSignal = 0x4000;
 // errno relevant values
 const int eAgain = 11;
 
+// Largest accepted HTTP request body.
+const int maximumBodyBytes = 512 * 1024;
+
 // misc
 const int inaddrAny = 0x00000000;

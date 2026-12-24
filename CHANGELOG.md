@@ -1,3 +1,7 @@
+## 0.5.2
+
+- Limit request bodies to 512 KB and fix rejections below the limit.
+
 ## 0.5.1
 
 - Fix empty request bodies with chunked transfer encoding.

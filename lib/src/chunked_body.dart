@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'constants.dart' show maximumBodyBytes;
 import 'http_parser.dart';
 
 const _maximumLineLength = 8192;
@@ -30,6 +31,9 @@ final class ChunkedBody {
           final lineEnd = _findLineEnd(buffer, position, end);
           if (lineEnd < 0) return false;
           _remaining = _parseSize(buffer, position, lineEnd);
+          if (_bodyEnd - _bodyStart + _remaining > maximumBodyBytes) {
+            throw const FormatException('body too large');
+          }
           _position = lineEnd + 2 - start;
           _state = _remaining == 0
               ? _ChunkedState.trailers
@@ -123,7 +127,9 @@ int _parseSize(Uint8List buffer, int start, int end) {
       break;
     }
     size = size * 16 + digit;
-    if (size > (1 << 20)) throw const FormatException('chunk too large');
+    if (size > maximumBodyBytes) {
+      throw const FormatException('chunk too large');
+    }
   }
   final hasSize = i > start;
   while (i < end && (buffer[i] == 32 || buffer[i] == 9)) {

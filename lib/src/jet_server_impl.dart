@@ -497,13 +497,9 @@ final class LinuxJetServer implements JetServerImplementation {
         conn.chunkedBody = null;
       }
       if (end < total) {
-        // Body fragmented: wait for the rest. Cap abuse at 1MB.
-        if (total - start > (1 << 20)) {
-          _sendClose(epfd, fd, _tiny400, conns, pending, ctlEv);
-          return;
-        }
+        // Body fragmented: wait for the rest.
         try {
-          conn.ensure(total - start + (end - start));
+          conn.ensure(total - start);
         } catch (_) {
           _sendClose(epfd, fd, _tiny400, conns, pending, ctlEv);
           return;

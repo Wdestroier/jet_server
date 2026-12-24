@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:typed_data';
 
+import 'constants.dart' show maximumBodyBytes;
 import 'http_parser.dart' show HttpRequest, findHeadersEnd, parseHttpRequest;
 import 'server_api.dart'
     show JetEventSource, JetServerImplementation, RequestHandler;
@@ -84,7 +85,6 @@ final class IoJetServer implements JetServerImplementation {
   }
 
   Future<Uint8List> _readBody(io.HttpRequest request) async {
-    const maximumBodyBytes = 1 << 20;
     final body = BytesBuilder(copy: false);
     await for (final chunk in request) {
       if (body.length + chunk.length > maximumBodyBytes) {

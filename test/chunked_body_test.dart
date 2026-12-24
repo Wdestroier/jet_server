@@ -66,13 +66,17 @@ void main() {
       expect(await exchange([request * 2]), contains('5:helloHTTP/1.1 200'));
     });
 
-    test('support large and empty chunked bodies', () async {
-      final body = 'a' * 700000;
+    test('support empty bodies and bodies up to 512 KB', () async {
+      final body = 'a' * (512 * 1024);
       expect(
         await exchange([
           '$_chunked\r\n${body.length.toRadixString(16)}\r\n$body\r\n0\r\n\r\n',
         ]),
-        contains('700000:$body'),
+        contains('524288:$body'),
+      );
+      expect(
+        await exchange(['${_head}Content-Length: 524288\r\n\r\n$body']),
+        contains('524288:$body'),
       );
       expect(
         await exchange(['$_chunked\r\n0\r\n\r\n']),
@@ -85,6 +89,9 @@ void main() {
         '$_chunked\r\nxyz\r\n',
         '$_chunked\r\n1\r\nabc\r\n',
         '$_chunked\r\nfffffffffffffffff\r\n',
+        '$_chunked\r\n80001\r\n',
+        '${_head}Content-Length: 524289\r\n\r\n',
+        '${_head}Content-Length: 18446744073709551000\r\n\r\n',
         '${_chunked}Content-Length: 5\r\n\r\n0\r\n\r\n',
         '$_chunked$_chunked\r\n0\r\n\r\n',
         '${_head}Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n',

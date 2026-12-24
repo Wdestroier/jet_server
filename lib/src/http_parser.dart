@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'constants.dart' show maximumBodyBytes;
+
 @pragma('vm:always-consider-inlining')
 bool _isSpace(int byte) => byte == 0x20;
 
@@ -289,6 +291,9 @@ ParsedHttpRequest parseNetworkRequest(
           final d = buf[v] - 48;
           if (d < 0 || d > 9) break;
           n = n * 10 + d;
+          if (n > maximumBodyBytes) {
+            throw const FormatException('body too large');
+          }
           v++;
         }
         contentLength = n;
