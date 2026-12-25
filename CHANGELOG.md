@@ -1,3 +1,7 @@
+## 0.5.3
+
+- Raise the default worker result limit from 4 KB to 1 MB.
+
 ## 0.5.2
 
 - Limit request bodies to 512 KB and fix rejections below the limit.

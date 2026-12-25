@@ -101,7 +101,7 @@ final class JetWorkerPool {
     int workers = 1,
     int maximumJobs = 256,
     int maximumRequestBytes = 4096,
-    int maximumResultBytes = 4096,
+    int maximumResultBytes = 1024 * 1024,
     int maximumCachedBytes = 8 * 1024 * 1024,
     Duration timeout = const Duration(seconds: 30),
     Duration retention = const Duration(seconds: 30),
